@@ -19,135 +19,135 @@ flowchart LR
 
 ## 수학적 모델
 
-[model.js](../model.js)의 구현을 기준으로 적분 간격 $h=0.1$초, 전체 스텝 $N=800$, 계산 인덱스 $i$, 제어 구간 $k=\lfloor i/100\rfloor$를 정의한다. 내부 속도 단위는 m/s, 경사 $G$는 %이다. 목표 속도와 경사는 9개 시간 지점 사이를 선형 보간한다. 초기 속도, 거리, 모터 토크, 적분 상태 및 순에너지는 0이다.
+[model.js](../model.js)의 구현을 기준으로 적분 간격 $`h=0.1`$초, 전체 스텝 $`N=800`$, 계산 인덱스 $`i`$, 제어 구간 $`k=\lfloor i/100\rfloor`$를 정의한다. 내부 속도 단위는 m/s, 경사 $`G`$는 %이다. 목표 속도와 경사는 9개 시간 지점 사이를 선형 보간한다. 초기 속도, 거리, 모터 토크, 적분 상태 및 순에너지는 0이다.
 
 ### 1. 차량 종방향 운동방정식
 
-$$
+```math
 \begin{aligned}
 \theta_i&=\arctan(G_i/100),\\
 F_{\mathrm{roll},i}&=mgC_{rr}\cos\theta_i\;\mathbf{1}_{\{v_i>0.001\;\mathrm{or}\;v_{\mathrm{ref},i}>0\}},\\
-F_{\mathrm{res},i}&=mg\sin\theta_i+F_{\mathrm{roll},i}+\tfrac12\rho C_d A v_i^2,\\
-m a_i^*&=\frac{i_g\eta_d}{r_w}(T_i+T_{b,i})-F_{\mathrm{res},i}.
+F_{\mathrm{res},i}&=mg\sin\theta_i+F_{\mathrm{roll},i}+\frac{1}{2}\rho C_d A v_i^{2},\\
+m a_i^{*}&=\frac{i_g\eta_d}{r_w}(T_i+T_{b,i})-F_{\mathrm{res},i}.
 \end{aligned}
-$$
+```
 
-$\operatorname{clip}(x,l,u)=\min(u,\max(l,x))$로 정의한다. $T_i$는 제약 적용 후의 부호 있는 모터 토크, $T_{b,i}$는 0 이하의 모터 등가 마찰제동 토크이다. 실제 속도가 0.001 m/s 이하이고 목표 속도가 0이면 구름저항을 제외한다. 내리막에서는 경사 항이 음수가 되어 차량 운동을 보조할 수 있다.
+$`\mathrm{clip}(x,l,u)=\min(u,\max(l,x))`$로 정의한다. $`T_i`$는 제약 적용 후의 부호 있는 모터 토크, $`T_{b,i}`$는 0 이하의 모터 등가 마찰제동 토크이다. 실제 속도가 0.001 m/s 이하이고 목표 속도가 0이면 구름저항을 제외한다. 내리막에서는 경사 항이 음수가 되어 차량 운동을 보조할 수 있다.
 
 | 기호 | 모델 파라미터 | 설정값 |
 |---|---|---:|
-| $m$ | 차량 질량(기본값) | 1,800 kg |
-| $g$ | 중력가속도 | 9.81 m/s² |
-| $r_w$ | 바퀴 반지름 | 0.32 m |
-| $i_g$ | 감속비 | 9 |
-| $\eta_d$ | 구동계 힘 전달계수 | 0.94 |
-| $C_{rr}$ | 구름저항계수 | 0.011 |
-| $\rho$ | 공기 밀도 | 1.225 kg/m³ |
-| $C_d$ | 공기저항계수 | 0.28 |
-| $A$ | 차량 전면적 | 2.3 m² |
-| $C_b$ | 기준 배터리 용량 | 60 kWh |
+| $`m`$ | 차량 질량(기본값) | 1,800 kg |
+| $`g`$ | 중력가속도 | 9.81 m/s² |
+| $`r_w`$ | 바퀴 반지름 | 0.32 m |
+| $`i_g`$ | 감속비 | 9 |
+| $`\eta_d`$ | 구동계 힘 전달계수 | 0.94 |
+| $`C_{rr}`$ | 구름저항계수 | 0.011 |
+| $`\rho`$ | 공기 밀도 | 1.225 kg/m³ |
+| $`C_d`$ | 공기저항계수 | 0.28 |
+| $`A`$ | 차량 전면적 | 2.3 m² |
+| $`C_b`$ | 기준 배터리 용량 | 60 kWh |
 
 ### 2. 모드별 ECU 제어 및 오프셋
 
-$$
+```math
 \begin{aligned}
 e_i&=v_{\mathrm{ref},i}-v_i,\\
 T_{\mathrm{ff},i}&=r_wF_{\mathrm{res},i}/(i_g\eta_d),\\
 T_{\mathrm{req},i}&=T_{\mathrm{ff},i}+(1+\delta_{K,k})(K_{p,q_k}e_i+K_{i,q_k}I_i)+\Delta T_k.
 \end{aligned}
-$$
+```
 
-선택한 모드 $q_k$에 따라 아래 캘리브레이션 파라미터를 적용한다. 공통 이득 오프셋 $\delta_{K,k}$는 두 PI 이득의 비율을 변경하고, $\Delta T_k$는 토크 요청값에 더한다. 회생 오프셋 $\delta_{R,k}$는 토크 요청이 아닌 회생제동 한계에 반영한다.
+선택한 모드 $`q_k`$에 따라 아래 캘리브레이션 파라미터를 적용한다. 공통 이득 오프셋 $`\delta_{K,k}`$는 두 PI 이득의 비율을 변경하고, $`\Delta T_k`$는 토크 요청값에 더한다. 회생 오프셋 $`\delta_{R,k}`$는 토크 요청이 아닌 회생제동 한계에 반영한다.
 
-| 모드 | $K_p$ (Nm/(m/s)) | $K_i$ (Nm/m) | 변화율 $S_q$ (Nm/s) | 회생 비율 $R_q$ | 0/4000/8000 RPM 토크 맵 |
+| 모드 | $`K_p`$ (Nm/(m/s)) | $`K_i`$ (Nm/m) | 변화율 $`S_q`$ (Nm/s) | 회생 비율 $`R_q`$ | 0/4000/8000 RPM 토크 맵 |
 |---|---:|---:|---:|---:|---|
 | Eco | 55 | 9 | 180 | 0.95 | 0.78 / 0.85 / 0.90 |
 | Normal | 85 | 15 | 320 | 0.80 | 0.95 / 1 / 1 |
 | Sport | 120 | 25 | 650 | 0.65 | 1 / 1 / 1 |
 
-요청이 토크 허용 범위 내에 있거나 속도 오차가 포화 상태를 해소하는 방향일 때만 $I_{i+1}=\operatorname{clip}(I_i+h e_i,-30,30)$으로 적분 상태를 갱신한다. 그 외에는 $I_{i+1}=I_i$로 유지한다. 토크 요청에는 갱신 전의 $I_i$를 사용하며 적분 상태의 단위는 m이다.
+요청이 토크 허용 범위 내에 있거나 속도 오차가 포화 상태를 해소하는 방향일 때만 $`I_{i+1}=\mathrm{clip}(I_i+h e_i,-30,30)`$으로 적분 상태를 갱신한다. 그 외에는 $`I_{i+1}=I_i`$로 유지한다. 토크 요청에는 갱신 전의 $`I_i`$를 사용하며 적분 상태의 단위는 m이다.
 
 ### 3. 토크·출력·제동 제약
 
-$$
+```math
 \begin{aligned}
 \omega_i&=i_gv_i/r_w,\qquad n_i=60\omega_i/(2\pi),\\
 D_i&=\min\left(240M_{q_k}(n_i),\frac{85000}{\max(\omega_i,1)},240\mathbf{1}_{\{SOC_i>10\}}\right),\\
-R_i&=\min\left(130\operatorname{clip}(R_{q_k}+\delta_{R,k},0,1),\frac{45000}{\max(\omega_i,1)},130\mathbf{1}_{\{SOC_i<99.5\}}\right).
+R_i&=\min\left(130\mathrm{clip}(R_{q_k}+\delta_{R,k},0,1),\frac{45000}{\max(\omega_i,1)},130\mathbf{1}_{\{SOC_i<99.5\}}\right).
 \end{aligned}
-$$
+```
 
-$$
+```math
 \begin{aligned}
-T_{\mathrm{des},i}&=\operatorname{clip}(T_{\mathrm{req},i},-R_i,D_i),\\
-T_i&=\operatorname{clip}\left(T_{i-1}+\operatorname{clip}(T_{\mathrm{des},i}-T_{i-1},-S_{q_k}h,S_{q_k}h),-R_i,D_i\right),\\
-T_{b,i}&=\operatorname{clip}\left(\min(0,T_{\mathrm{req},i})-\min(0,T_i),-350-\min(0,T_i),0\right).
+T_{\mathrm{des},i}&=\mathrm{clip}(T_{\mathrm{req},i},-R_i,D_i),\\
+T_i&=\mathrm{clip}\left(T_{i-1}+\mathrm{clip}(T_{\mathrm{des},i}-T_{i-1},-S_{q_k}h,S_{q_k}h),-R_i,D_i\right),\\
+T_{b,i}&=\mathrm{clip}\left(\min(0,T_{\mathrm{req},i})-\min(0,T_i),-350-\min(0,T_i),0\right).
 \end{aligned}
-$$
+```
 
-$M_q(n)$은 0/4000/8000 RPM에 지정된 맵의 선형 보간이며 정의 범위를 벗어나면 경계값을 사용한다. $D_i$, $R_i$는 양수로 표시한 구동 및 회생제동 한계(Nm)이다. 물리적 한계가 변하면 외부 포화 제한이 변화율 제한보다 우선한다. 마찰제동은 부족한 음의 요청을 보완하고 음의 토크 성분 합을 350 Nm로 제한한다. SOC에 따른 구동·회생 중단은 단순화한 임계값 모델이다.
+$`M_q(n)`$은 0/4000/8000 RPM에 지정된 맵의 선형 보간이며 정의 범위를 벗어나면 경계값을 사용한다. $`D_i`$, $`R_i`$는 양수로 표시한 구동 및 회생제동 한계(Nm)이다. 물리적 한계가 변하면 외부 포화 제한이 변화율 제한보다 우선한다. 마찰제동은 부족한 음의 요청을 보완하고 음의 토크 성분 합을 350 Nm로 제한한다. SOC에 따른 구동·회생 중단은 단순화한 임계값 모델이다.
 
 ### 4. 모터 효율 및 배터리 에너지
 
-$$
+```math
 \begin{aligned}
-L_i&=\operatorname{clip}(|T_i|/240,0,1),\\
-s_i&=\operatorname{clip}(n_i/8000,0,1),\\
-\eta_i&=\operatorname{clip}(0.94-0.09(L_i-0.55)^2-0.045(s_i-0.5)^2,0.75,0.94),\\
+L_i&=\mathrm{clip}(|T_i|/240,0,1),\\
+s_i&=\mathrm{clip}(n_i/8000,0,1),\\
+\eta_i&=\mathrm{clip}(0.94-0.09(L_i-0.55)^{2}-0.045(s_i-0.5)^{2},0.75,0.94),\\
 P_{m,i}&=T_i\omega_i.
 \end{aligned}
-$$
+```
 
-$$
+```math
 P_{\mathrm{bat},i}=
 \begin{cases}
 P_{m,i}/\eta_i,&P_{m,i}\ge 0,\\
 0.82\eta_iP_{m,i},&P_{m,i}<0.
 \end{cases}
-$$
+```
 
-$$
+```math
 \begin{aligned}
-E_{i+1}&=E_i+\frac{P_{\mathrm{bat},i}h}{3.6\times 10^6},\\
+E_{i+1}&=E_i+\frac{P_{\mathrm{bat},i}h}{3.6\times 10^{6}},\\
 SOC_{i+1}&=SOC_0-100 E_{i+1}/60.
 \end{aligned}
-$$
+```
 
 효율 곡면은 비교 실험용 가상 모델이다. 양의 배터리 출력은 소비, 음의 출력은 회생을 의미한다. 순에너지는 누적 소비량에서 누적 회생량을 뺀 값(kWh)이며 마찰제동은 배터리 에너지를 회수하지 않는다. 출력 계산에는 스텝 시작 시 회전속도와 해당 스텝의 갱신된 모터 토크를 사용한다.
 
 ### 5. 수치 시뮬레이션
 
-$$
+```math
 \begin{aligned}
-a_i&=\max(-v_i/h,a_i^*),\\
+a_i&=\max(-v_i/h,a_i^{*}),\\
 v_{i+1}&=v_i+h a_i,\\
-d_{i+1}&=d_i+\tfrac12 h(v_i+v_{i+1}),\\
+d_{i+1}&=d_i+\frac{1}{2} h(v_i+v_{i+1}),\\
 d_{\mathrm{ref},i+1}&=d_{\mathrm{ref},i}+h v_{\mathrm{ref},i}.
 \end{aligned}
-$$
+```
 
 속도는 음수가 되지 않도록 제한하면서 명시적 Euler 방법으로 적분한다. 실제 이동거리는 사다리꼴 적분, 목표 이동거리는 좌단점 합으로 계산한다. 에너지 적분에도 스텝 시작 시 속도와 현재 적용 토크를 사용한다. 경사는 이동거리가 아닌 시간의 함수이며 구동계 힘 전달계수는 양방향에 동일하게 적용한다.
 
 ### 6. 성능지표 및 제약조건
 
-$$
+```math
 \begin{aligned}
-\mathrm{RMSE}&=\sqrt{\frac1N\sum_{i=0}^{N-1}(3.6e_i)^2},\\
-j_{\mathrm{RMS}}&=\sqrt{\frac1N\sum_{i=0}^{N-1}\left(\frac{a_i-a_{i-1}}h\right)^2},\\
+\mathrm{RMSE}&=\sqrt{\frac{1}{N}\sum_{i=0}^{N-1}(3.6e_i)^{2}},\\
+j_{\mathrm{RMS}}&=\sqrt{\frac{1}{N}\sum_{i=0}^{N-1}\left(\frac{a_i-a_{i-1}}h\right)^{2}},\\
 \epsilon_d&=100\frac{d_N-d_{\mathrm{ref},N}}{\max(d_{\mathrm{ref},N},1)},\\
 \epsilon_f&=|3.6v_N-v_{\mathrm{ref},f}^{(\mathrm{km/h})}|.
 \end{aligned}
-$$
+```
 
-$$
+```math
 V=\frac{\max(0,\mathrm{RMSE}-4)}4+\frac{\max(0,|\epsilon_d|-2)}2+\frac{\max(0,\epsilon_f-2)}2.
-$$
+```
 
-초기 이전 가속도는 $a_{-1}=0$이다. RMSE와 최종 속도 오차의 단위는 km/h, 거리 오차는 %, 저크는 m/s³이다. 구현은 $(V,J)$의 사전식 순서로 후보를 비교하고 $V<10^{-9}$이면 제약을 충족했다고 표시한다. 목적함수 J는 다음 탐색 방법에서 정의한다.
+초기 이전 가속도는 $`a_{-1}=0`$이다. RMSE와 최종 속도 오차의 단위는 km/h, 거리 오차는 %, 저크는 m/s³이다. 구현은 $`(V,J)`$의 사전식 순서로 후보를 비교하고 $`V<10^{-9}`$이면 제약을 충족했다고 표시한다. 목적함수 J는 다음 탐색 방법에서 정의한다.
 
 ## 제어 경로 탐색
 
-결정 경로는 $\mathcal U=\{(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})\}_{k=0}^{7}$이다. Case 1은 모드를 고정하고 오프셋을 모두 0으로 설정한다. Case 2는 모드만 변경하며 Case 3은 이산 탐색 범위 내에서 네 가지 결정 변수를 변경할 수 있다.
+결정 경로는 $`\mathcal{U}=\{(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})\}_{k=0}^{7}`$이다. Case 1은 모드를 고정하고 오프셋을 모두 0으로 설정한다. Case 2는 모드만 변경하며 Case 3은 이산 탐색 범위 내에서 네 가지 결정 변수를 변경할 수 있다.
 
 - Case 1: 고정 모드 3개 비교.
 - Case 2: 고정 모드를 포함한 6,561개 모드 경로 전수 탐색.
@@ -166,9 +166,9 @@ flowchart TD
 
 제약조건: 속도 RMSE 4 km/h 이하, 거리 오차 절댓값 2% 이하, 최종 속도 오차 2 km/h 이하. 정규화된 제약 초과량을 우선 비교하고 다음 목적함수를 최소화한다.
 
-$$
+```math
 J=0.45E/0.5+0.40\mathrm{RMSE}/3+0.14j_{RMS}/2+0.01N_{switch}.
-$$
+```
 
 E는 순에너지(kWh), RMSE는 km/h, RMS 저크는 m/s³이다. 가중치는 비교 실험용이다. Case 2는 Case 1을 포함하고 Case 3은 기준 경로를 보존하므로 같은 평가 기준에서 순위가 악화되지 않는다. Pareto는 에너지와 RMSE 두 지표만 고려한다.
 
@@ -202,9 +202,9 @@ E는 순에너지(kWh), RMSE는 km/h, RMS 저크는 m/s³이다. 가중치는 �
 
 Case 2 최선 경로의 10초 구간 한 곳에만 토크 오프셋을 적용하고 전체 주행을 재계산한다. ΔJ가 음수이면 개선이다. 유한 크기 개입에 대한 결과이며, 여러 개입을 결합할 경우 다시 평가한다.
 
-$$
-\Delta J_{k}(\tau)=J(q^*,\Delta T_k=\tau)-J(q^*,\Delta T=0).
-$$
+```math
+\Delta J_{k}(\tau)=J(q^{*},\Delta T_k=\tau)-J(q^{*},\Delta T=0).
+```
 
 나머지 구간 및 다른 오프셋은 0으로 고정한다.
 

@@ -19,135 +19,135 @@ flowchart LR
 
 ## Mathematical model
 
-The equations follow the implementation in [model.js](../model.js), with integration step $h=0.1$ s, $N=800$ steps, sample index $i$ and control interval $k=\lfloor i/100\rfloor$. Speed is in m/s internally; grade $G$ is a percentage. Both reference speed and grade are linearly interpolated from nine time knots. Initial speed, distance, motor torque, integral state and net energy are zero.
+The equations follow the implementation in [model.js](../model.js), with integration step $`h=0.1`$ s, $`N=800`$ steps, sample index $`i`$ and control interval $`k=\lfloor i/100\rfloor`$. Speed is in m/s internally; grade $`G`$ is a percentage. Both reference speed and grade are linearly interpolated from nine time knots. Initial speed, distance, motor torque, integral state and net energy are zero.
 
 ### 1. Longitudinal dynamics
 
-$$
+```math
 \begin{aligned}
 \theta_i&=\arctan(G_i/100),\\
 F_{\mathrm{roll},i}&=mgC_{rr}\cos\theta_i\;\mathbf{1}_{\{v_i>0.001\;\mathrm{or}\;v_{\mathrm{ref},i}>0\}},\\
-F_{\mathrm{res},i}&=mg\sin\theta_i+F_{\mathrm{roll},i}+\tfrac12\rho C_d A v_i^2,\\
-m a_i^*&=\frac{i_g\eta_d}{r_w}(T_i+T_{b,i})-F_{\mathrm{res},i}.
+F_{\mathrm{res},i}&=mg\sin\theta_i+F_{\mathrm{roll},i}+\frac{1}{2}\rho C_d A v_i^{2},\\
+m a_i^{*}&=\frac{i_g\eta_d}{r_w}(T_i+T_{b,i})-F_{\mathrm{res},i}.
 \end{aligned}
-$$
+```
 
-Here $\operatorname{clip}(x,l,u)=\min(u,\max(l,x))$. $T_i$ is signed motor torque after constraints; $T_{b,i}$ is non-positive motor-equivalent friction-brake torque. Rolling resistance is suppressed when speed is at most 0.001 m/s and the reference is zero. The grade term is signed, so downhill grade can assist motion.
+Here $`\mathrm{clip}(x,l,u)=\min(u,\max(l,x))`$. $`T_i`$ is signed motor torque after constraints; $`T_{b,i}`$ is non-positive motor-equivalent friction-brake torque. Rolling resistance is suppressed when speed is at most 0.001 m/s and the reference is zero. The grade term is signed, so downhill grade can assist motion.
 
 | Symbol | Model parameter | Value |
 |---|---|---:|
-| $m$ | Vehicle mass (default) | 1,800 kg |
-| $g$ | Gravity | 9.81 m/s² |
-| $r_w$ | Wheel radius | 0.32 m |
-| $i_g$ | Reduction ratio | 9 |
-| $\eta_d$ | Driveline force factor | 0.94 |
-| $C_{rr}$ | Rolling resistance coefficient | 0.011 |
-| $\rho$ | Air density | 1.225 kg/m³ |
-| $C_d$ | Drag coefficient | 0.28 |
-| $A$ | Frontal area | 2.3 m² |
-| $C_b$ | Nominal battery capacity | 60 kWh |
+| $`m`$ | Vehicle mass (default) | 1,800 kg |
+| $`g`$ | Gravity | 9.81 m/s² |
+| $`r_w`$ | Wheel radius | 0.32 m |
+| $`i_g`$ | Reduction ratio | 9 |
+| $`\eta_d`$ | Driveline force factor | 0.94 |
+| $`C_{rr}`$ | Rolling resistance coefficient | 0.011 |
+| $`\rho`$ | Air density | 1.225 kg/m³ |
+| $`C_d`$ | Drag coefficient | 0.28 |
+| $`A`$ | Frontal area | 2.3 m² |
+| $`C_b`$ | Nominal battery capacity | 60 kWh |
 
 ### 2. Mode-dependent ECU and offsets
 
-$$
+```math
 \begin{aligned}
 e_i&=v_{\mathrm{ref},i}-v_i,\\
 T_{\mathrm{ff},i}&=r_wF_{\mathrm{res},i}/(i_g\eta_d),\\
 T_{\mathrm{req},i}&=T_{\mathrm{ff},i}+(1+\delta_{K,k})(K_{p,q_k}e_i+K_{i,q_k}I_i)+\Delta T_k.
 \end{aligned}
-$$
+```
 
-The selected mode $q_k$ determines the following calibration parameters. The common fractional offset $\delta_{K,k}$ scales both PI gains; $\Delta T_k$ adds to the torque request. Regeneration offset $\delta_{R,k}$ acts on the braking cap, not directly on requested torque.
+The selected mode $`q_k`$ determines the following calibration parameters. The common fractional offset $`\delta_{K,k}`$ scales both PI gains; $`\Delta T_k`$ adds to the torque request. Regeneration offset $`\delta_{R,k}`$ acts on the braking cap, not directly on requested torque.
 
-| Mode | $K_p$ (Nm/(m/s)) | $K_i$ (Nm/m) | Slew $S_q$ (Nm/s) | Regen $R_q$ | Torque map at 0/4000/8000 RPM |
+| Mode | $`K_p`$ (Nm/(m/s)) | $`K_i`$ (Nm/m) | Slew $`S_q`$ (Nm/s) | Regen $`R_q`$ | Torque map at 0/4000/8000 RPM |
 |---|---:|---:|---:|---:|---|
 | Eco | 55 | 9 | 180 | 0.95 | 0.78 / 0.85 / 0.90 |
 | Normal | 85 | 15 | 320 | 0.80 | 0.95 / 1 / 1 |
 | Sport | 120 | 25 | 650 | 0.65 | 1 / 1 / 1 |
 
-The integral state is updated as $I_{i+1}=\operatorname{clip}(I_i+h e_i,-30,30)$ only if the request is within the torque envelope or the error drives an out-of-range request back toward it. Otherwise $I_{i+1}=I_i$. The request uses $I_i$ before this update. The integral bound is in metres.
+The integral state is updated as $`I_{i+1}=\mathrm{clip}(I_i+h e_i,-30,30)`$ only if the request is within the torque envelope or the error drives an out-of-range request back toward it. Otherwise $`I_{i+1}=I_i`$. The request uses $`I_i`$ before this update. The integral bound is in metres.
 
 ### 3. Torque, power and braking constraints
 
-$$
+```math
 \begin{aligned}
 \omega_i&=i_gv_i/r_w,\qquad n_i=60\omega_i/(2\pi),\\
 D_i&=\min\left(240M_{q_k}(n_i),\frac{85000}{\max(\omega_i,1)},240\mathbf{1}_{\{SOC_i>10\}}\right),\\
-R_i&=\min\left(130\operatorname{clip}(R_{q_k}+\delta_{R,k},0,1),\frac{45000}{\max(\omega_i,1)},130\mathbf{1}_{\{SOC_i<99.5\}}\right).
+R_i&=\min\left(130\mathrm{clip}(R_{q_k}+\delta_{R,k},0,1),\frac{45000}{\max(\omega_i,1)},130\mathbf{1}_{\{SOC_i<99.5\}}\right).
 \end{aligned}
-$$
+```
 
-$$
+```math
 \begin{aligned}
-T_{\mathrm{des},i}&=\operatorname{clip}(T_{\mathrm{req},i},-R_i,D_i),\\
-T_i&=\operatorname{clip}\left(T_{i-1}+\operatorname{clip}(T_{\mathrm{des},i}-T_{i-1},-S_{q_k}h,S_{q_k}h),-R_i,D_i\right),\\
-T_{b,i}&=\operatorname{clip}\left(\min(0,T_{\mathrm{req},i})-\min(0,T_i),-350-\min(0,T_i),0\right).
+T_{\mathrm{des},i}&=\mathrm{clip}(T_{\mathrm{req},i},-R_i,D_i),\\
+T_i&=\mathrm{clip}\left(T_{i-1}+\mathrm{clip}(T_{\mathrm{des},i}-T_{i-1},-S_{q_k}h,S_{q_k}h),-R_i,D_i\right),\\
+T_{b,i}&=\mathrm{clip}\left(\min(0,T_{\mathrm{req},i})-\min(0,T_i),-350-\min(0,T_i),0\right).
 \end{aligned}
-$$
+```
 
-$M_q(n)$ is linear interpolation of the three map values, clamped to the 0–8000 RPM domain. $D_i$ and $R_i$ are positive drive and regeneration bounds in Nm. The outer clamp takes precedence over the slew limit when the physical envelope changes. Friction braking fills the unmet negative request, with the modeled total negative torque components limited to 350 Nm. The simple SOC thresholds disable drive or regeneration rather than modeling battery current or thermal limits.
+$`M_q(n)`$ is linear interpolation of the three map values, clamped to the 0–8000 RPM domain. $`D_i`$ and $`R_i`$ are positive drive and regeneration bounds in Nm. The outer clamp takes precedence over the slew limit when the physical envelope changes. Friction braking fills the unmet negative request, with the modeled total negative torque components limited to 350 Nm. The simple SOC thresholds disable drive or regeneration rather than modeling battery current or thermal limits.
 
 ### 4. Motor efficiency and battery energy
 
-$$
+```math
 \begin{aligned}
-L_i&=\operatorname{clip}(|T_i|/240,0,1),\\
-s_i&=\operatorname{clip}(n_i/8000,0,1),\\
-\eta_i&=\operatorname{clip}(0.94-0.09(L_i-0.55)^2-0.045(s_i-0.5)^2,0.75,0.94),\\
+L_i&=\mathrm{clip}(|T_i|/240,0,1),\\
+s_i&=\mathrm{clip}(n_i/8000,0,1),\\
+\eta_i&=\mathrm{clip}(0.94-0.09(L_i-0.55)^{2}-0.045(s_i-0.5)^{2},0.75,0.94),\\
 P_{m,i}&=T_i\omega_i.
 \end{aligned}
-$$
+```
 
-$$
+```math
 P_{\mathrm{bat},i}=
 \begin{cases}
 P_{m,i}/\eta_i,&P_{m,i}\ge 0,\\
 0.82\eta_iP_{m,i},&P_{m,i}<0.
 \end{cases}
-$$
+```
 
-$$
+```math
 \begin{aligned}
-E_{i+1}&=E_i+\frac{P_{\mathrm{bat},i}h}{3.6\times 10^6},\\
+E_{i+1}&=E_i+\frac{P_{\mathrm{bat},i}h}{3.6\times 10^{6}},\\
 SOC_{i+1}&=SOC_0-100 E_{i+1}/60.
 \end{aligned}
-$$
+```
 
 The efficiency surface is synthetic. Positive battery power is draw; negative battery power is recovery. Net energy equals cumulative draw minus cumulative recovered energy, in kWh. Friction braking does not recover battery energy. Motor speed is evaluated at the start of the integration step; the updated motor torque is used for power.
 
 ### 5. Numerical simulation
 
-$$
+```math
 \begin{aligned}
-a_i&=\max(-v_i/h,a_i^*),\\
+a_i&=\max(-v_i/h,a_i^{*}),\\
 v_{i+1}&=v_i+h a_i,\\
-d_{i+1}&=d_i+\tfrac12 h(v_i+v_{i+1}),\\
+d_{i+1}&=d_i+\frac{1}{2} h(v_i+v_{i+1}),\\
 d_{\mathrm{ref},i+1}&=d_{\mathrm{ref},i}+h v_{\mathrm{ref},i}.
 \end{aligned}
-$$
+```
 
 Explicit Euler integrates speed, with a nonnegative-speed constraint. Distance uses trapezoidal integration of actual speed; reference distance uses the left-endpoint sum. Battery energy also uses the left-endpoint speed and the current applied torque. The grade is time-indexed rather than a function of traveled distance. The simplified driveline force factor is used in both directions.
 
 ### 6. Metrics and feasibility
 
-$$
+```math
 \begin{aligned}
-\mathrm{RMSE}&=\sqrt{\frac1N\sum_{i=0}^{N-1}(3.6e_i)^2},\\
-j_{\mathrm{RMS}}&=\sqrt{\frac1N\sum_{i=0}^{N-1}\left(\frac{a_i-a_{i-1}}h\right)^2},\\
+\mathrm{RMSE}&=\sqrt{\frac{1}{N}\sum_{i=0}^{N-1}(3.6e_i)^{2}},\\
+j_{\mathrm{RMS}}&=\sqrt{\frac{1}{N}\sum_{i=0}^{N-1}\left(\frac{a_i-a_{i-1}}h\right)^{2}},\\
 \epsilon_d&=100\frac{d_N-d_{\mathrm{ref},N}}{\max(d_{\mathrm{ref},N},1)},\\
 \epsilon_f&=|3.6v_N-v_{\mathrm{ref},f}^{(\mathrm{km/h})}|.
 \end{aligned}
-$$
+```
 
-$$
+```math
 V=\frac{\max(0,\mathrm{RMSE}-4)}4+\frac{\max(0,|\epsilon_d|-2)}2+\frac{\max(0,\epsilon_f-2)}2.
-$$
+```
 
-The initial previous acceleration is zero ($a_{-1}=0$). RMSE and terminal error are in km/h, distance error in percent, and jerk in m/s³. The implementation ranks candidates lexicographically by $(V,J)$ and marks them feasible when $V<10^{-9}$. The weighted objective is defined in the search method below.
+The initial previous acceleration is zero ($`a_{-1}=0`$). RMSE and terminal error are in km/h, distance error in percent, and jerk in m/s³. The implementation ranks candidates lexicographically by $`(V,J)`$ and marks them feasible when $`V<10^{-9}`$. The weighted objective is defined in the search method below.
 
 ## Control-path search
 
-A decision path is $\mathcal U=\{(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})\}_{k=0}^{7}$. Case 1 keeps the mode constant and all offsets at zero; Case 2 varies the mode with all offsets zero; Case 3 permits all four coordinates to vary within the discrete candidate sets.
+A decision path is $`\mathcal{U}=\{(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})\}_{k=0}^{7}`$. Case 1 keeps the mode constant and all offsets at zero; Case 2 varies the mode with all offsets zero; Case 3 permits all four coordinates to vary within the discrete candidate sets.
 
 - Case 1: compare three fixed modes.
 - Case 2: enumerate all 6,561 mode paths, including fixed paths.
@@ -166,9 +166,9 @@ flowchart TD
 
 Feasibility: speed RMSE ≤ 4 km/h, absolute distance error ≤ 2%, terminal speed error ≤ 2 km/h. Candidates are ranked by normalized constraint excess first, then
 
-$$
+```math
 J=0.45E/0.5+0.40\mathrm{RMSE}/3+0.14j_{RMS}/2+0.01N_{switch}.
-$$
+```
 
 E is net kWh, RMSE is km/h and jerk RMS is m/s³. The weights are illustrative. Case 2 contains Case 1; Case 3 retains its incumbent, so the ranking cannot worsen under the same objective and constraints. The Pareto front uses energy and RMSE only.
 
@@ -202,9 +202,9 @@ Route, mass and SOC are changed jointly; individual effects cannot be isolated.
 
 A single torque perturbation is applied to one 10 s interval of the Case 2 incumbent, and the whole driving task is re-simulated. Negative ΔJ is favorable. These are finite perturbations rather than derivatives, and combined offsets must be re-evaluated.
 
-$$
-\Delta J_{k}(\tau)=J(q^*,\Delta T_k=\tau)-J(q^*,\Delta T=0).
-$$
+```math
+\Delta J_{k}(\tau)=J(q^{*},\Delta T_k=\tau)-J(q^{*},\Delta T=0).
+```
 
 All other interval offsets are held at zero.
 
