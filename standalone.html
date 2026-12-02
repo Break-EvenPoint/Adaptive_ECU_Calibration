@@ -1,0 +1,102 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Adaptive ECU Calibration Lab v0.2</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#101924;color:#e5edf6;font:14px system-ui}main{max-width:1320px;margin:auto;padding:24px}h1{font-size:28px;margin:0}h2{font-size:17px;margin:0 0 12px}p,small{color:#a9bbcd;line-height:1.5}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}.panel{background:#192736;border:1px solid #34485d;border-radius:10px;padding:16px;min-width:0}label{display:block;margin:7px 0}input,select,button,textarea{background:#101924;color:#e5edf6;border:1px solid #496078;border-radius:5px;padding:8px;font:inherit;max-width:100%}input[type=number]{width:85px}textarea{width:100%;height:56px}button{cursor:pointer;background:#205c73;margin:5px 4px 5px 0}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:6px;text-align:right;border-bottom:1px solid #34485d}th:first-child,td:first-child{text-align:left}canvas{width:100%;height:220px;display:block}.timeline{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;margin:6px 0}.timeline span{padding:8px 0;text-align:center;border-radius:3px;color:#fff;font-size:11px}.scroll{overflow:auto}.tag{color:#69d5c6}a{color:#77d5e8}.heat td{text-align:center;font-size:11px}footer{margin:20px 0}</style>
+<main><small>EV CONTROL / CALIBRATION RESEARCH</small><h1>Adaptive ECU Calibration Lab <span class="tag">v0.2</span></h1><p>Fixed driving mode → switched mode path → mode path with bounded offsets. Compare the same 80-second driving task under shared constraints.</p>
+<div class="grid"><section class="panel"><h2>01 / Scenario editor</h2><label>Preset <select id="preset"><option>urban</option><option>grade</option><option>highway</option></select></label><label>Mass (kg) <input id="mass" type="number" value="1800" min="1000" max="3000"> Initial SOC (%) <input id="soc" type="number" value="65" min="10" max="100"></label><label>Reference speed (km/h), 0–80 s in 10 s intervals<textarea id="speed"></textarea></label><label>Road grade (%), same time knots<textarea id="grade"></textarea></label></section>
+<section class="panel"><h2>02 / Calibration editor</h2><div class="scroll"><table id="cal"></table></div><small>Torque cap map: multipliers at 0 / 4000 / 8000 rpm. Regen: fraction of physical regen limit. All modes are synthetic.</small></section>
+<section class="panel"><h2>03 / Mode & offset editor</h2><small>8 intervals × 10 s. Mode: 0 Eco, 1 Normal, 2 Sport. Gain and regen offsets are fractions.</small><div class="scroll"><table id="manual"></table></div><button id="manualRun">Run manual path</button><button id="loadBest">Load Case 3</button></section></div>
+<section class="panel" style="margin:14px 0"><h2>04 / Path optimization</h2><button id="run">Compare Case 1 / 2 / 3</button><button id="predict">Run forecast study</button><button id="download">Export paths CSV</button><span id="status" role="status"></span><p>Feasibility: RMSE ≤ 4 km/h, absolute distance error ≤ 2%, terminal speed error ≤ 2 km/h. Rank by violation first, then weighted objective J.</p><div class="scroll"><table id="metrics"></table></div><div id="timeline"></div><div id="prediction"></div></section>
+<div class="grid"><section class="panel"><h2>Speed trajectory (km/h)</h2><canvas id="speedChart"></canvas></section><section class="panel"><h2>Cumulative net battery energy (kWh)</h2><canvas id="energyChart"></canvas></section><section class="panel"><h2>Motor torque (Nm)</h2><canvas id="torqueChart"></canvas></section><section class="panel"><h2>SOC (%)</h2><canvas id="socChart"></canvas></section><section class="panel"><h2>Case 2 path distribution & Pareto front</h2><canvas id="scatter"></canvas><small>Axes: speed RMSE (km/h) / net energy (kWh); feasible paths only. Gold: two-objective Pareto front.</small></section><section class="panel"><h2>Case 2 torque-offset sensitivity</h2><div class="scroll"><table id="heat" class="heat"></table></div><small>ΔJ relative to Case 2, one interval perturbed. Green improves, red worsens. Zero offset is the control.</small></section></div>
+<footer><small>Synthetic longitudinal plant, not a real ECU or validated vehicle. No CAN/XCP/UDS. Forecast study is offline schedule optimization with grade mismatch, not online MPC. </small></footer></main>
+<script>
+/* Adaptive ECU calibration research prototype; synthetic model. */
+const ECU = (function buildModel(){
+ const dt=.1, N=800, seg=8, clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ const presets={
+ urban:{speed:[0,45,45,75,75,45,45,25,0],grade:[0,0,0,4,4,0,-3,-3,0]},
+ grade:{speed:[0,50,70,70,70,70,50,30,0],grade:[0,0,5,7,7,0,-5,-5,0]},
+ highway:{speed:[0,60,95,95,100,100,80,50,0],grade:[0,0,1,1,0,0,-2,-2,0]}
+ };
+ const defaults={mass:1800,soc:65,scenario:presets.urban,modes:[
+ {name:"Eco",kp:55,ki:9,rate:180,regen:.95,map:[.78,.85,.9]},
+ {name:"Normal",kp:85,ki:15,rate:320,regen:.8,map:[.95,1,1]},
+ {name:"Sport",kp:120,ki:25,rate:650,regen:.65,map:[1,1,1]}]};
+ const zero=()=>Array.from({length:seg},()=>[0,0,0]);
+ const interp=(a,x)=>{let k=Math.min(a.length-2,Math.floor(x));return a[k]+(a[k+1]-a[k])*(x-k)};
+ function validate(p){
+ if(!Number.isFinite(p.mass)||p.mass<1000||p.mass>3000||!Number.isFinite(p.soc)||p.soc<10||p.soc>100)throw Error("Mass 1000–3000 kg; SOC 10–100%.");
+ for(const [a,min,max] of [[p.scenario.speed,0,130],[p.scenario.grade,-10,10]])if(a.length!==9||a.some(x=>!Number.isFinite(x)||x<min||x>max))throw Error("Nine finite scenario points are required.");
+ if(p.modes.length!==3||p.modes.some(m=>![m.kp,m.ki,m.rate,m.regen,...m.map].every(Number.isFinite)||m.kp<0||m.kp>200||m.ki<0||m.ki>50||m.rate<50||m.rate>1000||m.regen<0||m.regen>1||m.map.length!==3||m.map.some(x=>x<.3||x>1)))throw Error("Invalid calibration parameters.");
+ }
+ function sim(p,path,offset=zero(),trace=false,forecast=1){
+ const {mass:m,soc:initial,scenario:s,modes}=p;let v=0,I=0,T=0,net=0,draw=0,rec=0,d=0,targetD=0,err2=0,j2=0,prevA=0,soc=initial,switches=0,peak=0;const rows=[];
+ for(let i=0;i<N;i++){
+ const t=i*dt,k=Math.floor(i/100),mode=path[k],c=modes[mode],o=offset[k],ref=interp(s.speed,t/10)/3.6,grade=interp(s.grade,t/10)*forecast,angle=Math.atan(grade/100),omega=v*9/.32;
+ if(i%100===0&&k>0&&mode!==path[k-1])switches++;
+ const res=m*9.81*Math.sin(angle)+(v>0.001||ref>0?m*9.81*.011*Math.cos(angle):0)+.5*1.225*.28*2.3*v*v;
+ const e=ref-v,ff=res*.32/(9*.94),kp=c.kp*(1+o[2]),ki=c.ki*(1+o[2]),raw=ff+kp*e+ki*I+o[0];
+ const rpm=omega*60/(2*Math.PI),limMap=interp(c.map,clamp(rpm/4000,0,2)),drive=Math.min(240*limMap,85000/Math.max(omega,1),soc>10?240:0),regen=Math.min(130*clamp(c.regen+o[1],0,1),45000/Math.max(omega,1),soc<99.5?130:0);
+ const desired=clamp(raw,-regen,drive);
+ if((raw>=-regen&&raw<=drive)||(raw>drive&&e<0)||(raw< -regen&&e>0))I=clamp(I+e*dt,-30,30);
+ T=clamp(T+clamp(desired-T,-c.rate*dt,c.rate*dt),-regen,drive);
+ // Friction fills unmet braking demand. Limit total equivalent braking to 350 Nm.
+ const brake=clamp(Math.min(0,raw)-Math.min(0,T),-350-Math.min(0,T),0);
+ const a0=((T+brake)*9*.94/.32-res)/m,a=Math.max(-v/dt,a0),nv=v+a*dt;
+ const power=T*omega,load=clamp(Math.abs(T)/240,0,1),speedFrac=clamp(rpm/8000,0,1);
+ const efficiency=clamp(.94-.09*(load-.55)**2-.045*(speedFrac-.5)**2,.75,.94);
+ const batt=power>=0?power/efficiency:power*efficiency*.82;
+ const wh=batt*dt/3600000;net+=wh;draw+=Math.max(0,wh);rec+=Math.max(0,-wh);soc=initial-net/60*100;
+ d+=(v+nv)*.5*dt;targetD+=ref*dt;err2+=(e*3.6)**2;j2+=((a-prevA)/dt)**2;peak=Math.max(peak,Math.abs(e*3.6));prevA=a;
+ if(trace)rows.push({t,ref:ref*3.6,speed:v*3.6,grade,mode,torque:T,brake,accel:a,energy:net,soc,dist:d,offset:o[0],regenOffset:o[1],gainOffset:o[2]});
+ v=nv;
+ }
+ const rmse=Math.sqrt(err2/N),jerk=Math.sqrt(j2/N),distanceError=100*(d-targetD)/Math.max(targetD,1),terminal=Math.abs(v*3.6-s.speed[8]);
+ const score=.45*net/.5+.4*rmse/3+.14*jerk/2+.01*switches;
+ const violation=Math.max(0,rmse-4)/4+Math.max(0,Math.abs(distanceError)-2)/2+Math.max(0,terminal-2)/2;
+ return {path:[...path],offset:offset.map(x=>[...x]),net,draw,rec,rmse,jerk,distance:d,distanceError,terminal,peak,switches,score,violation,feasible:violation<1e-9,finalSoc:soc,rows};
+ }
+ const compare=(a,b)=>a.violation-b.violation||a.score-b.score;
+ function optimize(p,{forecast=1,offsets=true}={}){
+ validate(p);
+ const fixed=[0,1,2].map(m=>sim(p,Array(8).fill(m),zero(),false,forecast)).sort(compare);
+ let best=fixed[0],all=[];
+ for(let id=0;id<6561;id++){let q=id,path=[];for(let k=0;k<8;k++){path.push(q%3);q=Math.floor(q/3)}let r=sim(p,path,zero(),false,forecast);if(compare(r,best)<0)best=r;all.push({rmse:r.rmse,net:r.net,score:r.score,feasible:r.feasible,path:path.join(""),jerk:r.jerk});}
+ let best3=best,heat=[],count=0;
+ if(offsets){
+ for(let k=0;k<8;k++){let line=[];for(const val of [-30,-15,0,15,30]){let o=zero();o[k][0]=val;let r=sim(p,best.path,o,false,forecast);line.push({delta:r.score-best.score,feasible:r.feasible});count++;}heat.push(line);}
+ // Coordinate descent, also allowing mode changes; keep zero-offset best as incumbent.
+ for(let pass=0;pass<2;pass++)for(let k=0;k<8;k++){
+ for(let j=0;j<4;j++){let values=j===0?[-30,-15,0,15,30]:j===1?[-.2,0,.2]:j===2?[-.15,0,.15]:[0,1,2];
+ const base=best3;for(const val of values){let o=base.offset.map(a=>[...a]),path=[...base.path];if(j===3)path[k]=val;else o[k][j]=val;let r=sim(p,path,o,false,forecast);count++;if(compare(r,best3)<0)best3=r;}
+ }
+ }
+ }
+ const front=[];let low=Infinity;for(const a of all.filter(a=>a.feasible).sort((a,b)=>a.rmse-b.rmse||a.net-b.net)){if(a.net<low){front.push(a);low=a.net;}}
+ return {fixed,best,best3,all,heat,front,count};
+ }
+ return {defaults,presets,zero,sim,optimize,validate,compare};
+})();
+if(typeof module !== 'undefined') module.exports=ECU;
+
+</script><script>
+const $=id=>document.getElementById(id), names=['Eco','Normal','Sport'],colors=['#5cc6aa','#75aaf3','#f2b365','#dc9be8','#b9c7d7'];let result=null,p=null,manualResult=null;
+function setPreset(){const s=ECU.presets[$('preset').value];$('speed').value=s.speed.join(', ');$('grade').value=s.grade.join(', ')}
+$('preset').onchange=setPreset;setPreset();
+$('cal').innerHTML='<tr><th>Mode</th><th>Kp</th><th>Ki</th><th>Rate</th><th>Regen</th><th>Map</th></tr>'+ECU.defaults.modes.map((m,i)=>'<tr><td>'+m.name+'</td>'+['kp','ki','rate','regen'].map(k=>'<td><input aria-label="'+m.name+' '+k+'" type="number" step="any" style="width:57px" id="m'+i+k+'" value="'+m[k]+'"></td>').join('')+'<td><input aria-label="'+m.name+' map" style="width:110px" id="map'+i+'" value="'+m.map.join(',')+'"></td></tr>').join('');
+$('manual').innerHTML='<tr><th>Time</th><th>Mode</th><th>ΔNm</th><th>Δregen</th><th>Δgain</th></tr>'+Array.from({length:8},(_,i)=>'<tr><td>'+i*10+'</td><td><select id="mode'+i+'">'+names.map((n,j)=>'<option value="'+j+'" '+(j===1?'selected':'')+'>'+n+'</option>').join('')+'</select></td>'+['t','r','g'].map(k=>'<td><input type="number" step="any" style="width:58px" id="'+k+i+'" value="0"></td>').join('')+'</tr>').join('');
+function arr(s){return s.split(',').map(x=>x.trim()===''?NaN:Number(x))}
+function read(){let q={mass:$('mass').valueAsNumber,soc:$('soc').valueAsNumber,scenario:{speed:arr($('speed').value),grade:arr($('grade').value)},modes:names.map((name,i)=>({...Object.fromEntries(['kp','ki','rate','regen'].map(k=>[k,$('m'+i+k).valueAsNumber])),name,map:arr($('map'+i).value)}))};ECU.validate(q);return q}
+function plot(id,series,scatter=false){const c=$(id),w=c.clientWidth||320,h=220,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);const all=series.flatMap(s=>s.points);if(!all.length)return;let a=Math.min(...all.map(z=>z[0])),b=Math.max(...all.map(z=>z[0])),lo=Math.min(...all.map(z=>z[1])),hi=Math.max(...all.map(z=>z[1]));if(b===a)b=a+1;if(hi===lo)hi=lo+1;let X=v=>47+(v-a)/(b-a)*(w-60),Y=v=>185-(v-lo)/(hi-lo)*160;x.font='10px system-ui';for(let j=0;j<=4;j++){let v=lo+(hi-lo)*j/4,t=a+(b-a)*j/4;x.strokeStyle='#35485b';x.beginPath();x.moveTo(47,Y(v));x.lineTo(w-13,Y(v));x.stroke();x.fillStyle='#b4c4d4';x.fillText(v.toFixed(scatter?3:2),2,Y(v)+3);x.fillText(t.toFixed(scatter?2:0),X(t)-8,200)}for(const s of series){x.strokeStyle=s.color;x.fillStyle=s.color;x.lineWidth=1.6;x.beginPath();s.points.forEach((z,i)=>{if(scatter){x.fillRect(X(z[0]),Y(z[1]),s.size||2,s.size||2)}else i?x.lineTo(X(z[0]),Y(z[1])):x.moveTo(X(z[0]),Y(z[1]))});if(!scatter)x.stroke()}x.fillStyle='#b4c4d4';x.fillText(scatter?'RMSE (km/h)':'Time (s)',w/2-25,215)}
+function render(){if(!result)return;let cases=[['Case 1 · '+names[result.fixed[0].path[0]],result.fixed[0]],['Case 2',result.best],['Case 3',result.best3]];if(manualResult)cases.push(['Manual',manualResult]);$('metrics').innerHTML='<tr><th>Case</th><th>J</th><th>Net kWh</th><th>RMSE km/h</th><th>Jerk m/s³</th><th>Distance error %</th><th>End error km/h</th><th>Switches</th><th>Feasible</th></tr>'+cases.map(([n,r],i)=>'<tr style="color:'+colors[i]+'"><td>'+n+'</td>'+[r.score,r.net,r.rmse,r.jerk,r.distanceError,r.terminal].map(v=>'<td>'+v.toFixed(4)+'</td>').join('')+'<td>'+r.switches+'</td><td>'+r.feasible+'</td></tr>').join('');
+$('timeline').innerHTML=cases.map(([n,r])=>'<small>'+n+'</small><div class="timeline">'+r.path.map((m,i)=>'<span style="background:'+['#277b69','#355f9b','#9e642f'][m]+'" title="'+i*10+' s">'+names[m]+'</span>').join('')+'</div>').join('');
+const traces=cases.map(([n,r],i)=>({color:colors[i],rows:ECU.sim(p,r.path,r.offset,true).rows}));for(const [id,key] of [['speedChart','speed'],['energyChart','energy'],['torqueChart','torque'],['socChart','soc']]){const s=traces.map(t=>({color:t.color,points:t.rows.filter((_,i)=>i%2===0).map(r=>[r.t,r[key]])}));if(key==='speed')s.unshift({color:colors[4],points:traces[0].rows.map(r=>[r.t,r.ref])});plot(id,s)}
+plot('scatter',[{color:'#657b90',points:result.all.filter(r=>r.feasible).map(r=>[r.rmse,r.net])},{color:'#f2b365',size:4,points:result.front.map(r=>[r.rmse,r.net])}],true);
+let max=Math.max(.00001,...result.heat.flat().map(r=>Math.abs(r.delta)));$('heat').innerHTML='<tr><th>Nm / s</th>'+Array.from({length:8},(_,i)=>'<th>'+i*10+'</th>').join('')+'</tr>'+[-30,-15,0,15,30].map((v,j)=>'<tr><th>'+v+'</th>'+result.heat.map(a=>{let z=a[j];return '<td style="background:'+(z.delta<0?'rgba(30,170,130,':'rgba(210,80,70,')+(Math.abs(z.delta)/max*.7)+')">'+z.delta.toFixed(3)+(z.feasible?'':'*')+'</td>'}).join('')+'</tr>').join('')}
+function action(fn){try{fn()}catch(e){$('status').textContent=e.message}}
+function schedule(fn){$('run').disabled=$('predict').disabled=true;$('status').textContent='Calculating…';setTimeout(()=>{action(fn);$('run').disabled=$('predict').disabled=false},40)}
+$('run').onclick=()=>schedule(()=>{p=read();result=ECU.optimize(p);manualResult=null;$('prediction').textContent='';render();$('status').textContent='6,561 mode paths · '+result.count+' offset / mode evaluations · '+result.all.filter(a=>a.feasible).length+' feasible';});
+$('predict').onclick=()=>schedule(()=>{p=read();result=ECU.optimize(p);manualResult=null;const rs=[1,.5,0].map(f=>{const r=f===1?result:ECU.optimize(p,{forecast:f});return [f,ECU.sim(p,r.best3.path,r.best3.offset)]});render();$('prediction').innerHTML='<h2>Forecast study — all schedules evaluated on true grade</h2><table><tr><th>Grade forecast multiplier</th><th>Actual J</th><th>Actual RMSE</th><th>Actual kWh</th></tr>'+rs.map(([f,r])=>'<tr><td>'+f+'</td><td>'+r.score.toFixed(5)+'</td><td>'+r.rmse.toFixed(4)+'</td><td>'+r.net.toFixed(5)+'</td></tr>').join('')+'</table>';$('status').textContent='Forecast study complete';});
+$('loadBest').onclick=()=>action(()=>{if(!result)throw Error('Run comparison first');result.best3.path.forEach((m,i)=>{$('mode'+i).value=m;['t','r','g'].forEach((k,j)=>$(k+i).value=result.best3.offset[i][j])})});
+$('manualRun').onclick=()=>action(()=>{p=read();result=ECU.optimize(p);let path=[],o=[];for(let i=0;i<8;i++){path.push(Number($('mode'+i).value));let v=['t','r','g'].map(k=>$(k+i).valueAsNumber);if(v.some(x=>!Number.isFinite(x))||Math.abs(v[0])>30||Math.abs(v[1])>.2||Math.abs(v[2])>.15)throw Error('Offset bounds: ±30 Nm, ±0.2 regen, ±0.15 gain');o.push(v)}manualResult=ECU.sim(p,path,o);render();$('status').textContent='Manual path evaluated against the same task';});
+$('download').onclick=()=>action(()=>{if(!result)throw Error('Run comparison first');let b=new Blob(['path,rmse_kmh,net_kwh,score,feasible,jerk_rms\n'+result.all.map(a=>[a.path,a.rmse,a.net,a.score,a.feasible,a.jerk].join(',')).join('\n')],{type:'text/csv'});let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='mode_paths.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)});
+window.addEventListener('resize',()=>{if(result)render()});$('run').click();
+</script></html>
