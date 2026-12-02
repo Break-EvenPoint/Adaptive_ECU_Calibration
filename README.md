@@ -86,6 +86,11 @@ The simulation uses a 0.1 s time step. See the [complete mathematical model](doc
 
 Each simulation runs for 80 s with a 0.1 s integration step. Candidates are ranked by constraint violation first, then a weighted objective combining net energy, speed RMSE, RMS jerk and switching count.
 
+
+![Illustrative control-path search spaces](results/control_path_spaces.svg)
+
+The diagram illustrates the nested search spaces, not the experimental winning paths. Case 3 has 135 discrete choices per interval (3 modes × 5 torque offsets × 3 regeneration offsets × 3 gain offsets); exhaustive enumeration would require about 1.10 × 10¹⁷ combinations. The implemented search evaluates only a local subset.
+
 ### Optimization objective
 
 A path is represented by eight interval decisions $`(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})`$, for $`k=0,\ldots,7`$. Rank by normalized constraint violation first, then minimize
@@ -95,6 +100,18 @@ J=0.45\frac{E_{\mathrm{net}}}{0.5}+0.40\frac{\mathrm{RMSE}}{3}+0.14\frac{j_{\mat
 ```
 
 The shared task constraints are speed RMSE ≤ 4 km/h, absolute distance error ≤ 2%, and terminal speed error ≤ 2 km/h. Energy is in kWh and RMS jerk in m/s³. The weights and normalizing scales define this experiment; they are not fitted OEM targets.
+
+
+#### Weight selection and interpretation
+
+| Component | Weight | Reference scale | Effective marginal cost |
+|---|---:|---:|---:|
+| Net energy | 0.45 | 0.5 kWh | 0.9 per kWh |
+| Speed RMSE | 0.40 | 3 km/h | 0.13333 per km/h |
+| RMS jerk | 0.14 | 2 m/s³ | 0.07 per m/s³ |
+| Mode switching | 0.01 | 1 switch | 0.01 per switch |
+
+The coefficients are design choices for the initial experiment, not estimates obtained from OEM data, a standard, or fitted preference measurements. Energy and tracking are prioritized at their chosen reference scales; jerk and switching penalize aggressive or unnecessarily complex trajectories. The denominators make the terms dimensionless and are reference scales, not hard limits. See [objective design and trade-offs](docs/research.md#objective-design-and-trade-offs).
 
 ## Results
 
@@ -109,6 +126,8 @@ Urban: 1,800 kg, SOC 65%.
 All three selected paths meet the task constraints. Case 2 ties fixed Sport; Case 3 reduces J by 16.60%, speed RMSE by 56.76% and net energy by 0.62%, while RMS jerk increases by 78.93%.
 
 ![Objective comparison](results/comparison.svg)
+
+![Objective component breakdown](results/objective_breakdown.svg)
 
 ![Vehicle response](results/vehicle_response.png)
 

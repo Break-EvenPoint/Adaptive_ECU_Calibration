@@ -153,6 +153,11 @@ A decision path is $`\mathcal{U}=\{(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})\}_
 - Case 2: enumerate all 6,561 mode paths, including fixed paths.
 - Case 3: retain the Case 2 incumbent, evaluate single torque perturbations, then perform two coordinate-descent passes over torque offsets (−30, −15, 0, 15, 30 Nm), regen-fraction offsets (−0.2, 0, 0.2), common PI-gain fractional offsets (−0.15, 0, 0.15) and mode choices. Total: 264 evaluations including 40 sensitivity runs; repeated candidates included.
 
+
+![Illustrative control-path search spaces](../results/control_path_spaces.svg)
+
+The diagram illustrates the nested search spaces, not the experimental winning paths. Case 3 has 135 discrete choices per interval (3 modes × 5 torque offsets × 3 regeneration offsets × 3 gain offsets); exhaustive enumeration would require about 1.10 × 10¹⁷ combinations. The implemented search evaluates only a local subset.
+
 ```mermaid
 flowchart TD
  A["Same driving task"] --> B["Case 1: fixed modes"]
@@ -172,6 +177,36 @@ J=0.45E/0.5+0.40\mathrm{RMSE}/3+0.14j_{RMS}/2+0.01N_{switch}.
 
 E is net kWh, RMSE is km/h and jerk RMS is m/s³. The weights are illustrative. Case 2 contains Case 1; Case 3 retains its incumbent, so the ranking cannot worsen under the same objective and constraints. The Pareto front uses energy and RMSE only.
 
+
+### Objective design and trade-offs
+
+| Component | Weight | Reference scale | Effective marginal cost |
+|---|---:|---:|---:|
+| Net energy | 0.45 | 0.5 kWh | 0.9 per kWh |
+| Speed RMSE | 0.40 | 3 km/h | 0.13333 per km/h |
+| RMS jerk | 0.14 | 2 m/s³ | 0.07 per m/s³ |
+| Mode switching | 0.01 | 1 switch | 0.01 per switch |
+
+The coefficients are design choices for the initial experiment, not estimates obtained from OEM data, a standard, or fitted preference measurements. Energy and tracking are prioritized at their chosen reference scales; jerk and switching penalize aggressive or unnecessarily complex trajectories. The denominators make the terms dimensionless and are reference scales, not hard limits.
+
+The weights sum to one, but they are not the observed percentage contributions to J. The actual contribution of each term depends on its normalized metric. At fixed values of the other metrics, an additional 0.1 kWh adds 0.09 to J, an additional 1 km/h RMSE adds 0.13333, an additional 1 m/s³ RMS jerk adds 0.07, and one mode switch adds 0.01. One switch therefore requires an improvement equivalent to approximately 0.01111 kWh (11.1 Wh), 0.075 km/h RMSE, or 0.14286 m/s³ jerk to offset its cost, assuming only one other term changes. These are objective equivalences, not physical equivalences.
+
+The constraint-violation metric V is compared before J: the solver ranks (V, J) lexicographically. No improvement in J can compensate for a strictly larger V in this ranking. A zero-violation path is preferred over a positive-violation path; the displayed feasibility flag uses a numerical tolerance.
+
+For the recorded urban Case 2 and Case 3 paths, the objective terms are:
+
+| Component | Case 2 | Case 3 | Change (3 − 2) |
+|---|---:|---:|---:|
+| Energy | 0.15992 | 0.15892 | -0.00100 |
+| Tracking | 0.11185 | 0.04837 | -0.06348 |
+| Jerk | 0.02027 | 0.03626 | +0.01600 |
+| Switching | 0 | 0 | 0 |
+| Total | 0.29204 | 0.24355 | -0.04848 |
+
+![Actual objective component breakdown](../results/objective_breakdown.svg)
+
+The improvement is driven mainly by tracking, rather than energy savings alone. Higher jerk partly cancels that benefit. Changing the weights or reference scales can alter the ranking and potentially the selected paths. A separate weight-sensitivity experiment would require rerunning the search for each alternative objective; comparing these two fixed paths under different weights is not a new optimization. No such weight sweep is claimed here.
+
 ## Results
 
 ### Urban: 1,800 kg, SOC 65%
@@ -183,6 +218,17 @@ E is net kWh, RMSE is km/h and jerk RMS is m/s³. The weights are illustrative. 
 | Case 3 | 0.24355 | 0.17658 | 0.36274 | 0.51805 |
 
 All 6,561 paths are feasible. The selected mode sequence for all three cases is 22222222 (0 Eco, 1 Normal, 2 Sport). Case 3 lowers J by 16.60%, RMSE by 56.76% and net energy by 0.62%, but raises jerk by 78.93%.
+
+
+#### Selected urban Case 3 path
+
+The mode stays Sport in all eight intervals. The selected offsets from the recorded experiment are:
+
+| Interval (s) | 0–10 | 10–20 | 20–30 | 30–40 | 40–50 | 50–60 | 60–70 | 70–80 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Torque (Nm) | 30 | -15 | 30 | 0 | -30 | 15 | 0 | -15 |
+| Regen fraction | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| PI gain (%) | 15 | 15 | 15 | 15 | 15 | 15 | 15 | 0 |
 
 ![Objective comparison](../results/comparison.svg)
 
