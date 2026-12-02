@@ -45,6 +45,26 @@ flowchart LR
  F --> G["목적함수 / 제약 평가"]
 ```
 
+## 지배방정식 및 제어 모델
+
+차량 종방향 동역학, 모드별 ECU 제어 및 배터리 에너지 계산을 연결한다. 아래 수식은 [model.js](model.js)의 구현을 기준으로 한다.
+
+**차량 운동방정식.** 모터 토크 $T_m$과 음수로 정의한 모터 등가 마찰제동 토크 $T_b$를 사용한다.
+
+$m\dot v=\frac{i_g\eta_d}{r_w}(T_m+T_b)-F_{\mathrm{res}},\qquad F_{\mathrm{res}}=mg\sin\theta+F_{\mathrm{roll}}+\frac12\rho C_dAv^2.$
+
+**ECU 제어식.** 선택한 주행 모드를 $q$, 속도 오차를 $e=v_{\mathrm{ref}}-v$, 제한된 적분 상태를 $I$로 정의한다.
+
+$T_{\mathrm{req}}=\frac{r_wF_{\mathrm{res}}}{i_g\eta_d}+(1+\delta_K)(K_{p,q}e+K_{i,q}I)+\Delta T.$
+
+토크 요청에는 RPM별 토크 상한, 출력 및 변화율 제한을 적용한다. 추가 오프셋 $\delta_R$은 회생제동 한계를 조절한다.
+
+**배터리 에너지.** 모터 출력은 $P_m=T_m\omega_m$이며, $\omega_m=i_gv/r_w$이다. 부하·회전속도별 효율을 적용한 배터리 출력을 시간 적분해 순소비 에너지(kWh)를 계산한다.
+
+$E_{\mathrm{net}}=\frac{1}{3.6\times10^6}\int_0^{80}P_{\mathrm{bat}}(t)\,dt.$
+
+수치 적분 간격은 0.1초다. 물리 파라미터, 구동·제동 제약, 효율 맵 및 수치 적분의 세부 수식은 [상세 수학적 모델](docs/research.ko.md#수학적-모델)을 참고한다.
+
 ## 실험 방법
 
 | 실험군 | 탐색 공간 |
@@ -54,6 +74,14 @@ flowchart LR
 | Case 3 | Case 2 최선 경로에서 추가 오프셋 및 모드 국소 탐색 (민감도 포함 264회 평가) |
 
 80초 동안 0.1초 간격으로 계산한다. 제약 초과량을 우선 비교하고 순에너지, 속도 RMSE, RMS 저크 및 모드 전환 횟수의 가중합을 최소화한다.
+
+### 최적화 목적함수
+
+10초 단위 8개 구간의 결정 변수는 $(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})$이며 $k=0,\ldots,7$이다. 정규화된 제약 초과량을 우선 비교하고 다음 목적함수를 최소화한다.
+
+$J=0.45\frac{E_{\mathrm{net}}}{0.5}+0.40\frac{\mathrm{RMSE}}{3}+0.14\frac{j_{\mathrm{RMS}}}{2}+0.01N_{\mathrm{switch}}.$
+
+공통 제약은 속도 RMSE 4 km/h 이하, 거리 오차 절댓값 2% 이하, 최종 속도 오차 2 km/h 이하이다. 에너지는 kWh, RMS 저크는 m/s³ 단위이며 가중치와 정규화 기준은 비교 실험을 위해 설정했다.
 
 ## 실험 결과
 

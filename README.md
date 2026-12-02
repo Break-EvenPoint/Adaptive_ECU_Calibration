@@ -45,6 +45,26 @@ flowchart LR
  F --> G["Objective / feasibility"]
 ```
 
+## Governing equations
+
+The simulation couples longitudinal vehicle dynamics, a mode-dependent ECU and battery energy accounting. All equations below correspond to [model.js](model.js).
+
+**Vehicle dynamics.** With signed motor torque $T_m$ and non-positive motor-equivalent friction-brake torque $T_b$,
+
+$m\dot v=\frac{i_g\eta_d}{r_w}(T_m+T_b)-F_{\mathrm{res}},\qquad F_{\mathrm{res}}=mg\sin\theta+F_{\mathrm{roll}}+\frac12\rho C_dAv^2.$
+
+**ECU control.** For selected mode $q$, speed error $e=v_{\mathrm{ref}}-v$ and bounded integral state $I$,
+
+$T_{\mathrm{req}}=\frac{r_wF_{\mathrm{res}}}{i_g\eta_d}+(1+\delta_K)(K_{p,q}e+K_{i,q}I)+\Delta T.$
+
+The torque request is subject to RPM-dependent torque caps, power limits and slew-rate limits. The regeneration cap is adjusted by the additional offset $\delta_R$.
+
+**Battery energy.** Motor power is $P_m=T_m\omega_m$, where $\omega_m=i_gv/r_w$. Battery power accounts for load-dependent and speed-dependent efficiency, and net energy is its time integral (in kWh).
+
+$E_{\mathrm{net}}=\frac{1}{3.6\times10^6}\int_0^{80}P_{\mathrm{bat}}(t)\,dt.$
+
+The simulation uses a 0.1 s time step. See the [complete mathematical model](docs/research.md#mathematical-model) for parameters, torque/braking constraints, efficiency maps, numerical integration and the exact performance metrics.
+
 ## Experimental method
 
 | Case | Search space |
@@ -54,6 +74,14 @@ flowchart LR
 | 3 | Case 2 incumbent plus bounded offsets; local coordinate search (264 evaluations including sensitivity runs) |
 
 Each simulation runs for 80 s with a 0.1 s integration step. Candidates are ranked by constraint violation first, then a weighted objective combining net energy, speed RMSE, RMS jerk and switching count.
+
+### Optimization objective
+
+A path is represented by eight interval decisions $(q_k,\Delta T_k,\delta_{R,k},\delta_{K,k})$, for $k=0,\ldots,7$. Rank by normalized constraint violation first, then minimize
+
+$J=0.45\frac{E_{\mathrm{net}}}{0.5}+0.40\frac{\mathrm{RMSE}}{3}+0.14\frac{j_{\mathrm{RMS}}}{2}+0.01N_{\mathrm{switch}}.$
+
+The shared task constraints are speed RMSE ≤ 4 km/h, absolute distance error ≤ 2%, and terminal speed error ≤ 2 km/h. Energy is in kWh and RMS jerk in m/s³. The weights and normalizing scales define this experiment; they are not fitted OEM targets.
 
 ## Results
 
