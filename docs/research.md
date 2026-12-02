@@ -32,7 +32,7 @@ m a_i^*&=\frac{i_g\eta_d}{r_w}(T_i+T_{b,i})-F_{\mathrm{res},i}.
 \end{aligned}
 $$
 
-$T_i$ is signed motor torque after constraints; $T_{b,i}$ is non-positive motor-equivalent friction-brake torque. Rolling resistance is suppressed at rest when the reference is zero. The grade term is signed, so downhill grade can assist motion.
+Here $\operatorname{clip}(x,l,u)=\min(u,\max(l,x))$. $T_i$ is signed motor torque after constraints; $T_{b,i}$ is non-positive motor-equivalent friction-brake torque. Rolling resistance is suppressed when speed is at most 0.001 m/s and the reference is zero. The grade term is signed, so downhill grade can assist motion.
 
 | Symbol | Model parameter | Value |
 |---|---|---:|
@@ -139,7 +139,9 @@ j_{\mathrm{RMS}}&=\sqrt{\frac1N\sum_{i=0}^{N-1}\left(\frac{a_i-a_{i-1}}h\right)^
 \end{aligned}
 $$
 
-$$V=\frac{\max(0,\mathrm{RMSE}-4)}4+\frac{\max(0,|\epsilon_d|-2)}2+\frac{\max(0,\epsilon_f-2)}2.$$
+$$
+V=\frac{\max(0,\mathrm{RMSE}-4)}4+\frac{\max(0,|\epsilon_d|-2)}2+\frac{\max(0,\epsilon_f-2)}2.
+$$
 
 The initial previous acceleration is zero ($a_{-1}=0$). RMSE and terminal error are in km/h, distance error in percent, and jerk in m/s³. The implementation ranks candidates lexicographically by $(V,J)$ and marks them feasible when $V<10^{-9}$. The weighted objective is defined in the search method below.
 
@@ -164,7 +166,9 @@ flowchart TD
 
 Feasibility: speed RMSE ≤ 4 km/h, absolute distance error ≤ 2%, terminal speed error ≤ 2 km/h. Candidates are ranked by normalized constraint excess first, then
 
-$$J=0.45E/0.5+0.40\mathrm{RMSE}/3+0.14j_{RMS}/2+0.01N_{switch}.$$
+$$
+J=0.45E/0.5+0.40\mathrm{RMSE}/3+0.14j_{RMS}/2+0.01N_{switch}.
+$$
 
 E is net kWh, RMSE is km/h and jerk RMS is m/s³. The weights are illustrative. Case 2 contains Case 1; Case 3 retains its incumbent, so the ranking cannot worsen under the same objective and constraints. The Pareto front uses energy and RMSE only.
 
@@ -198,7 +202,9 @@ Route, mass and SOC are changed jointly; individual effects cannot be isolated.
 
 A single torque perturbation is applied to one 10 s interval of the Case 2 incumbent, and the whole driving task is re-simulated. Negative ΔJ is favorable. These are finite perturbations rather than derivatives, and combined offsets must be re-evaluated.
 
-$\Delta J_{k}(\tau)=J(q^*,\Delta T_k=\tau)-J(q^*,\Delta T=0).$
+$$
+\Delta J_{k}(\tau)=J(q^*,\Delta T_k=\tau)-J(q^*,\Delta T=0).
+$$
 
 All other interval offsets are held at zero.
 
